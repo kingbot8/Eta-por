@@ -35,11 +35,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.mcp.McpServerConfigEntry
 import io.github.mangi.eta.agent.mcp.McpServerConfigJson
 import io.github.mangi.eta.agent.mcp.McpServerConfigParseResult
 import io.github.mangi.eta.agent.mcp.McpServerManager
+import io.github.mangi.eta.agent.mcp.server.EtaMcpServerHost
 import io.github.mangi.eta.agent.mcp.validateMcpEndpoint
 import io.github.mangi.eta.data.model.McpAuthorizationType
 import io.github.mangi.eta.data.model.McpDiscoveryTruncation
@@ -80,6 +82,8 @@ internal fun McpServersScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val servers by McpServerRepository.serversFlow().collectAsState(initial = emptyList())
+    // 目录模式提示：已启用工具总数超过直出上限时，对话会自动切「按需检索」。
+    val activeRunTools = servers.filter { it.enabled }.sumOf { it.activeTools.size }
     var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
@@ -108,6 +112,21 @@ internal fun McpServersScreen(
             }
         },
     ) {
+        item(key = "host") {
+            // Eta 自己作为 MCP 服务端对外开放手机能力；与「连到外部 MCP 服务」是两件事，放在最前面入口
+            EtaPreferenceGroup {
+                val hostStatus by EtaMcpServerHost.status.collectAsStateWithLifecycle()
+                EtaArrowPreference(
+                    title = stringResource(R.string.mcp_host_title),
+                    summary = if (hostStatus.running) {
+                        stringResource(R.string.mcp_host_status_on)
+                    } else {
+                        stringResource(R.string.mcp_host_entry_summary_stopped)
+                    },
+                    onClick = { onNavigate(AppRoute.McpServerHost) },
+                )
+            }
+        }
         item(key = "servers") {
             EtaPreferenceGroupTitle(stringResource(R.string.mcp_configured_servers, servers.size))
             EtaPreferenceGroup {
@@ -142,6 +161,19 @@ internal fun McpServersScreen(
                         )
                     }
                 }
+            }
+            if (activeRunTools > io.github.mangi.eta.agent.mcp.McpRunSnapshot.DIRECT_TOOL_LIMIT) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.mcp_catalog_mode_hint,
+                        activeRunTools,
+                        io.github.mangi.eta.agent.mcp.McpRunSnapshot.DIRECT_TOOL_LIMIT,
+                    ),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
         }
     }

@@ -50,8 +50,8 @@ android {
         // 跨零点必须换成当天日期、序号归 01，不能接着前一天的号往下加——
         // 之前从 2026102020 起就一直在沿用 10-20 的日期，日期不再反映实际构建日。
         // 两条线各自计号：正式线沿用主干号段，测试线独立递增（beta.8）。
-        versionCode = if (isBetaBuild) 2026120401 else 2026120401
-        versionName = if (isBetaBuild) "3.4.0-beta.59" else "3.3.6"
+        versionCode = 2026121301
+        versionName = if (isBetaBuild) "4.0.1-beta.1" else "4.0.1"
         // 桌面名与包名一起区分，避免志愿者装错包；正式版继续用 @string/app_name。
         manifestPlaceholders["applicationLabel"] =
             if (isBetaBuild) "Eta β" else "@string/app_name"
@@ -152,8 +152,23 @@ android {
         unitTests.all {
             // 测试 JVM 默认堆只有 512MiB：AgentRuntimeImageTransfer 会按堆占用判「内存紧张」
             // 直接中止，HeavyCommandGate 也会因为 GC 抖动出现槽位竞争误判。
-            // 这两类失败与代码逻辑无关，纯属堆太小，这里给足 2GiB。
-            it.maxHeapSize = "2g"
+            // 这两类失败与代码逻辑无关，纯属堆太小。
+            //
+            // 2026-12-15 再抬到 4GiB 并加 forkEvery：全量 389 个类跑在同一个 JVM 里，
+            // 到 ui.app.LocalNetworkPermissionTest 需要新建 API 37 的 Robolectric 沙箱，
+            // 此时进程里已经堆了三百多个类的状态，2GiB 堆直接进入长时间 GC 空转——
+            // 实测 run 49539595084 / 49548863228 都卡在同一个位置、80 分钟零输出。
+            // 单独跑该类只要 30 秒，说明不是用例本身的问题，是累计内存压力。
+            it.maxHeapSize = "4g"
+            // 每 60 个测试类重开一个测试 JVM：Robolectric 每个 SDK 沙箱是一个常驻 ClassLoader，
+            // 不会自动释放；按批重开既回收沙箱，也把单个 JVM 的堆峰值压住。
+            it.forkEvery = 25L
+            // 类级进度打到控制台：run 被超时取消时 artifact 只有 in-progress 二进制，
+            // 看不出卡在哪个类；带上 started 事件后，日志尾部就是现场。
+            it.testLogging {
+                events("started", "failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            }
             it.jvmArgs(
                 "--add-opens=java.base/java.lang=ALL-UNNAMED",
                 "--add-opens=java.base/java.util=ALL-UNNAMED",
